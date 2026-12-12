@@ -1,0 +1,1988 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Penawaran Harga (RFQ) - Grand Mitra</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PapaParse untuk membaca CSV dengan akurat -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Print Media Queries untuk PDF 2 Format */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #print-area, #print-area * {
+                visibility: visible;
+            }
+            #print-area {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                background: white !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                box-shadow: none !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            @page {
+                size: A4 portrait;
+                margin: 12mm;
+            }
+            table {
+                page-break-inside: auto;
+            }
+            tr {
+                page-break-inside: avoid;
+                page-break-after: auto;
+            }
+        }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full px-4 sm:px-0 pointer-events-none"></div>
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30 no-print">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <!-- Brand -->
+                <div class="flex items-center gap-3">
+                    <div class="bg-amber-500 text-slate-900 font-extrabold px-2.5 py-1.5 rounded-lg text-lg tracking-tight">
+                        GM
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">3. URL Google Apps Script Web App (Default Aktif - Untuk Simpan ke Sheet)</label>
+                        <input type="url" id="setting-appscript-url" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                        <p class="text-[11px] text-slate-400 mt-1">Sudah terpasang URL default Anda. Tombol "Simpan & Kirim ke Sheet" akan mengirim payload JSON secara langsung ke endpoint ini.</p>
+                    </div>
+                </div>
+
+                <!-- Navigation Tabs -->
+                <nav class="flex items-center gap-1 sm:gap-2">
+                    <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-btn px-3 py-2 rounded-lg text-xs sm:text-sm font-medium bg-slate-800 text-amber-400 flex items-center gap-1.5 transition">
+                        <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                        <span>Dashboard</span>
+                    </button>
+                    <button onclick="openNewRFQForm()" id="nav-form" class="nav-btn px-3 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white flex items-center gap-1.5 transition">
+                        <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+                        <span>Buat RFQ</span>
+                    </button>
+                    <button onclick="switchTab('master')" id="nav-master" class="nav-btn px-3 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white flex items-center gap-1.5 transition">
+                        <i data-lucide="database" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Master Item</span>
+                    </button>
+                    <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn px-3 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white flex items-center gap-1.5 transition">
+                        <i data-lucide="settings" class="w-4 h-4"></i>
+                        <span class="hidden sm:inline">Koneksi Sheet</span>
+                    </button>
+                </nav>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 no-print">
+
+        <!-- ==================== TAB 1: DASHBOARD & DATA TABLE ==================== -->
+        <section id="tab-dashboard" class="space-y-6">
+            <!-- Header & Sync Action -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800">Dashboard Penawaran Harga (RFQ)</h2>
+                    <p class="text-sm text-slate-500 mt-0.5">Klik pada Nomor RFQ untuk melihat detail, mengedit item, atau mencetak PDF.</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button onclick="syncFromGoogleSheets(true)" id="btn-sync" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium flex items-center gap-2 transition">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        <span>Sinkron CSV</span>
+                    </button>
+                    <button onclick="openNewRFQForm()" class="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-900 rounded-lg text-sm font-semibold flex items-center gap-2 shadow-sm transition">
+                        <i data-lucide="plus" class="w-4 h-4"></i>
+                        <span>Penawaran Baru</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- KPI Summary Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Dokumen RFQ</span>
+                        <div class="p-2 bg-blue-50 text-blue-600 rounded-lg"><i data-lucide="file-text" class="w-4 h-4"></i></div>
+                    </div>
+                    <p id="stat-total-rfq" class="text-2xl font-bold text-slate-800 mt-2">0</p>
+                </div>
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Nilai Penawaran</span>
+                        <div class="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="banknote" class="w-4 h-4"></i></div>
+                    </div>
+                    <p id="stat-total-sales" class="text-2xl font-bold text-slate-800 mt-2">Rp 0</p>
+                </div>
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Estimasi Keuntungan</span>
+                        <div class="p-2 bg-amber-50 text-amber-600 rounded-lg"><i data-lucide="trending-up" class="w-4 h-4"></i></div>
+                    </div>
+                    <p id="stat-total-profit" class="text-2xl font-bold text-emerald-600 mt-2">Rp 0</p>
+                </div>
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Master Item Tersedia</span>
+                        <div class="p-2 bg-purple-50 text-purple-600 rounded-lg"><i data-lucide="package" class="w-4 h-4"></i></div>
+                    </div>
+                    <p id="stat-master-items" class="text-2xl font-bold text-slate-800 mt-2">0</p>
+                </div>
+            </div>
+
+            <!-- Search & Filter Bar -->
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row gap-3 justify-between items-center">
+                <div class="relative w-full sm:w-96">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                    <input type="text" id="search-rfq" onkeyup="renderDashboardTable()" placeholder="Cari No RFQ, Penerima, atau Pembuat..." class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+                <div class="text-xs text-slate-500 w-full sm:w-auto text-right" id="last-sync-info">
+                    Memuat data...
+                </div>
+            </div>
+
+            <!-- RFQ Table List -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                                <th class="py-3.5 px-4">No RFQ</th>
+                                <th class="py-3.5 px-4">Tanggal</th>
+                                <th class="py-3.5 px-4">Penerima & Alamat</th>
+                                <th class="py-3.5 px-4">Pembuat</th>
+                                <th class="py-3.5 px-4 text-center">Jml Item</th>
+                                <th class="py-3.5 px-4 text-right">Total Penawaran</th>
+                                <th class="py-3.5 px-4 text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rfq-list-tbody" class="divide-y divide-slate-200 text-sm">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 2: FORM PENAWARAN HARGA (CREATE / EDIT) ==================== -->
+        <section id="tab-form" class="hidden space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span id="form-mode-badge" class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-800">BUAT BARU</span>
+                        <h2 id="form-title" class="text-xl font-bold text-slate-800">Formulir Penawaran Harga</h2>
+                    </div>
+                    <p class="text-sm text-slate-500 mt-1">Lengkapi informasi header penawaran dan tambahkan item produk di bawah.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="switchTab('dashboard')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-sm font-medium transition">
+                        Batal / Kembali
+                    </button>
+                </div>
+            </div>
+
+            <!-- Header Form Fields -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                <h3 class="text-sm font-bold uppercase tracking-wider text-slate-400 mb-4 border-b pb-2">Informasi Dokumen RFQ</h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">No RFQ <span class="text-red-500">*</span></label>
+                        <input type="text" id="field-no-rfq" class="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold text-slate-800 focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Contoh: RFQ20261211600">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Penerima <span class="text-red-500">*</span></label>
+                        <input type="text" id="field-penerima" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Contoh: Ibu Helga">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nama Pembuat <span class="text-red-500">*</span></label>
+                        <input type="text" id="field-pembuat" value="Admin" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Contoh: Admin">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Tanggal <span class="text-red-500">*</span></label>
+                        <input type="date" id="field-tanggal" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Opsi PPN Otomatis (Jual & Modal)</label>
+                        <select id="field-ppn-master" onchange="applyAutoTaxOption(this.value)" class="w-full px-3.5 py-2 border border-amber-400 bg-amber-50/70 rounded-lg text-sm font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                            <option value="Include PPN">Include PPN (Otomatis Jual & Modal)</option>
+                            <option value="Exclude PPN">Exclude PPN +11% (Otomatis Jual & Modal)</option>
+                            <option value="Custom">Kustom (Atur Jual & Modal Terpisah)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Opsi PPN Harga Jual</label>
+                        <select id="field-ppn" onchange="syncMasterTaxDropdown(); recalculateAllItems()" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none bg-white">
+                            <option value="Include PPN">Include PPN (Harga Jual Termasuk Pajak)</option>
+                            <option value="Exclude PPN">Exclude PPN (PPN 11% Ditambahkan di Total)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Opsi PPN Harga Beli / Modal</label>
+                        <select id="field-ppn-modal" onchange="syncMasterTaxDropdown(); recalculateAllItems()" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none bg-white">
+                            <option value="Include PPN">Include PPN (Harga Beli Termasuk Pajak)</option>
+                            <option value="Exclude PPN">Exclude PPN (Modal Belum Termasuk PPN 11%)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Alamat</label>
+                        <input type="text" id="field-alamat" value="Project" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Contoh: Project">
+                    </div>
+                    <div class="sm:col-span-2 lg:col-span-3">
+                        <label class="block text-xs font-semibold text-slate-700 mb-1.5">Keterangan Umum</label>
+                        <input type="text" id="field-keterangan" value="-" class="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none" placeholder="Catatan tambahan umum...">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Items Section -->
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3">
+                    <div>
+                        <h3 class="text-sm font-bold uppercase tracking-wider text-slate-700">Daftar Item Penawaran</h3>
+                        <p class="text-xs text-slate-500">Pilih dari Master Item atau tambahkan baris manual.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="openMasterModal()" class="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                            <span>Ambil dari Master Item</span>
+                        </button>
+                        <button type="button" onclick="addEmptyItemRow()" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition">
+                            <i data-lucide="plus" class="w-4 h-4"></i>
+                            <span>Tambah Baris Manual</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Responsive Items Table -->
+                <div class="overflow-x-auto pb-2">
+                    <table class="w-full text-left border-collapse min-w-[1380px]">
+                        <thead>
+                            <tr class="bg-slate-100 text-[11px] font-bold text-slate-600 uppercase tracking-wider border-y border-slate-200">
+                                <th class="py-3 px-2 text-center w-10">No</th>
+                                <th class="py-3 px-2 w-44">Gambar (URL Browser)</th>
+                                <th class="py-3 px-2 min-w-[210px]">Deskripsi Produk</th>
+                                <th class="py-3 px-2 w-36">Keterangan Item</th>
+                                <th class="py-3 px-2 w-28 text-center">Qty</th>
+                                <th class="py-3 px-2 w-24">Satuan</th>
+                                <th class="py-3 px-2 w-44 text-right">Harga Satuan</th>
+                                <th class="py-3 px-2 w-44 text-right">Harga Modal</th>
+                                <th class="py-3 px-2 w-28 text-center">Diskon (%)</th>
+                                <th class="py-3 px-2 w-36 text-right bg-slate-200/50">Harga Nett</th>
+                                <th class="py-3 px-2 w-36 text-right bg-emerald-50/70">Keuntungan</th>
+                                <th class="py-3 px-2 w-20 text-center bg-emerald-50/70">Margin</th>
+                                <th class="py-3 px-2 w-40 text-right bg-amber-50/70">Total</th>
+                                <th class="py-3 px-2 w-14 text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="form-items-tbody" class="divide-y divide-slate-200 text-xs">
+                            <!-- Baris item di-render secara dinamis -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Summary Footer in Form -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-200">
+                    <div class="bg-slate-50 p-4 rounded-lg border border-slate-200 text-xs text-slate-600 space-y-1">
+                        <p class="font-semibold text-slate-800">Panduan Input Gambar & Rumus:</p>
+                        <p>• <strong>Upload Foto:</strong> Klik kanan gambar di browser &rarr; <em>Copy Image Address</em>, lalu tempel (paste) pada kolom URL Gambar.</p>
+                        <p>• <strong>Harga Nett:</strong> Harga Satuan - (Harga Satuan &times; Diskon %).</p>
+                        <p>• <strong>Keuntungan:</strong> (Harga Nett - Harga Modal) &times; Qty.</p>
+                    </div>
+                    <div class="bg-slate-900 text-white p-5 rounded-xl space-y-2.5">
+                        <div class="flex justify-between text-xs text-slate-400">
+                            <span>Total Quantity:</span>
+                            <span id="summary-qty" class="font-semibold text-white">0</span>
+                        </div>
+                        <div class="flex justify-between text-xs text-slate-400">
+                            <span>Subtotal Harga Jual:</span>
+                            <span id="summary-subtotal" class="font-semibold text-slate-200">Rp 0</span>
+                        </div>
+                        <div id="summary-ppn-row" class="flex justify-between text-xs text-amber-300 hidden">
+                            <span>PPN Jual 11% (Exclude):</span>
+                            <span id="summary-ppn" class="font-semibold">+ Rp 0</span>
+                        </div>
+                        <div class="flex justify-between text-xs text-slate-400">
+                            <span id="summary-modal-label">Total Modal (Internal):</span>
+                            <span id="summary-modal" class="font-semibold text-slate-300">Rp 0</span>
+                        </div>
+                        <div class="flex justify-between text-xs text-emerald-400">
+                            <span>Estimasi Keuntungan (<span id="summary-margin">0.00%</span>):</span>
+                            <span id="summary-profit" class="font-bold">Rp 0</span>
+                        </div>
+                        <div class="border-t border-slate-700 pt-2.5 flex justify-between items-center">
+                            <span class="text-sm font-bold text-amber-400">GRAND TOTAL PENAWARAN:</span>
+                            <span id="summary-total" class="text-xl font-extrabold text-white">Rp 0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Action Buttons -->
+                <div class="flex flex-wrap items-center justify-end gap-3 pt-4">
+                    <button type="button" onclick="saveRFQ(false)" class="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-semibold flex items-center gap-2 transition">
+                        <i data-lucide="save" class="w-4 h-4"></i>
+                        <span>Simpan Lokal</span>
+                    </button>
+                    <button type="button" onclick="saveRFQ(true)" class="px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-900 rounded-lg text-sm font-bold flex items-center gap-2 shadow-md transition">
+                        <i data-lucide="cloud-upload" class="w-4 h-4"></i>
+                        <span>Simpan & Kirim ke Sheet</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 3: DATABASE MASTER ITEM (DARI CSV) ==================== -->
+        <section id="tab-master" class="hidden space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-800">Database Master Item Produk</h2>
+                    <p class="text-sm text-slate-500 mt-0.5">Seluruh katalog produk yang terhubung dari CSV Master Item & riwayat penawaran.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="syncFromGoogleSheets(true)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold flex items-center gap-2 shadow-sm transition">
+                        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                        <span>Perbarui Database CSV</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row gap-3 justify-between items-center">
+                <div class="relative w-full sm:w-96">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                    <input type="text" id="search-master-tab" onkeyup="renderMasterDatabaseTab()" placeholder="Cari deskripsi barang, satuan, atau harga..." class="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <div class="text-xs font-semibold text-slate-600" id="master-db-count">Total: 0 Produk</div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                                <th class="py-3.5 px-4 w-12 text-center">No</th>
+                                <th class="py-3.5 px-4 w-16">Gambar</th>
+                                <th class="py-3.5 px-4">Deskripsi Produk</th>
+                                <th class="py-3.5 px-4 text-center">Satuan</th>
+                                <th class="py-3.5 px-4 text-right">Harga Satuan (Jual)</th>
+                                <th class="py-3.5 px-4 text-right">Harga Modal</th>
+                                <th class="py-3.5 px-4 text-center">Est. Margin</th>
+                                <th class="py-3.5 px-4 text-center">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="master-db-tbody" class="divide-y divide-slate-200 text-sm">
+                            <!-- Diisi via JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== TAB 4: PENGATURAN LINK CSV & APPS SCRIPT ==================== -->
+        <section id="tab-settings" class="hidden max-w-3xl mx-auto space-y-6">
+            <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 space-y-5">
+                <div class="border-b pb-3">
+                    <h2 class="text-lg font-bold text-slate-800">Pengaturan Koneksi Google Sheets & AppScript</h2>
+                    <p class="text-xs text-slate-500 mt-1">Ubah tautan sumber data CSV atau URL Web App Google Apps Script untuk penyimpanan dua arah.</p>
+                </div>
+
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">1. Link CSV Data Penawaran RFQ (Utama)</label>
+                        <input type="url" id="setting-rfq-csv" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                        <p class="text-[11px] text-slate-400 mt-1">Digunakan untuk menarik daftar penawaran harga yang sudah dibuat.</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">2. Link CSV Master Item Produk</label>
+                        <input type="url" id="setting-master-csv" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                        <p class="text-[11px] text-slate-400 mt-1">Digunakan sebagai referensi produk otomatis saat membuat penawaran baru.</p>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">3. URL Google Apps Script Web App (Opsional - Untuk Simpan ke Sheet)</label>
+                        <input type="url" id="setting-appscript-url" value="https://script.google.com/macros/s/AKfycbzpMNJm6Py8smAxpIgdthrcotUVfj5yNoFjoZhPWCDJAbnLrt3FzT2-fE0y_e6KX8H7EQ/exec" placeholder="https://script.google.com/macros/s/AKfycbzpMNJm6Py8smAxpIgdthrcotUVfj5yNoFjoZhPWCDJAbnLrt3FzT2-fE0y_e6KX8H7EQ/exec" class="w-full px-3.5 py-2.5 border border-slate-300 rounded-lg text-xs font-mono bg-slate-50 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                        <p class="text-[11px] text-slate-400 mt-1">Default: https://script.google.com/macros/s/AKfycbzpMNJm6Py8smAxpIgdthrcotUVfj5yNoFjoZhPWCDJAbnLrt3FzT2-fE0y_e6KX8H7EQ/exec. Tombol "Simpan & Kirim ke Sheet" akan mengirim payload JSON secara POST ke endpoint ini.</p>
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-4 border-t">
+                    <button type="button" onclick="resetDefaultSettings()" class="px-4 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg transition">
+                        Reset ke Link Default
+                    </button>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="saveSettings()" class="px-5 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-900 rounded-lg text-sm font-bold shadow-sm transition">
+                            Simpan Pengaturan & Sinkron
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Panduan & Kode Google Apps Script Siap Pakai -->
+                <div class="pt-4 border-t border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700">Kode Google Apps Script (Untuk Sync 2 Arah ke Sheet)</h3>
+                        <button type="button" onclick="copyAppScriptCode()" class="px-3 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded text-xs font-semibold flex items-center gap-1.5 transition">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>Salin Script</span>
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-500">Tempel kode ini di <strong>Extensions &rarr; Apps Script</strong> pada Google Sheet Anda, lalu <em>Deploy &rarr; New Deployment &rarr; Web App (Anyone)</em> dan masukkan URL-nya ke kolom nomor 3 di atas.</p>
+                    <textarea id="appscript-template" readonly rows="8" class="w-full p-3 bg-slate-900 text-emerald-400 font-mono text-[11px] rounded-lg focus:outline-none">function doPost(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheets()[0]; // Sheet pertama
+  var data = JSON.parse(e.postData.contents);
+  
+  data.items.forEach(function(item, idx) {
+    var nett = item.hargaSatuan - (item.hargaSatuan * (item.diskon / 100));
+    var total = nett * item.qty;
+    var profit = total - (item.hargaModal * item.qty);
+    var margin = total > 0 ? ((profit / total) * 100).toFixed(2) + "%" : "0%";
+    
+    sheet.appendRow([
+      data.noRfq, data.penerima, data.pembuat, data.tanggal,
+      data.includePpn, data.alamat, data.keteranganUmum,
+      idx + 1, item.gambar, item.deskripsi, item.keteranganItem,
+      item.qty, item.satuan, item.hargaSatuan, item.hargaModal,
+      item.diskon, nett, profit, margin, total
+    ]);
+  });
+  return ContentService.createTextOutput(JSON.stringify({status: "success"})).setMimeType(ContentService.MimeType.JSON);
+}</textarea>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ==================== MODAL DETAIL RFQ & PREVIEW CETAK PDF ==================== -->
+    <div id="modal-detail" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-40 hidden flex items-center justify-center p-2 sm:p-4 no-print">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <!-- Modal Header -->
+            <div class="px-5 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <span class="px-2.5 py-1 bg-amber-500 text-slate-900 font-bold text-xs rounded-md" id="detail-badge-rfq">RFQ</span>
+                    <h3 class="font-bold text-base sm:text-lg" id="detail-title">Detail Penawaran Harga</h3>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="editCurrentRFQ()" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+                        <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                        <span>Edit</span>
+                    </button>
+                    <button onclick="deleteCurrentRFQ()" class="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <span>Hapus</span>
+                    </button>
+                    <button onclick="closeDetailModal()" class="p-1.5 text-slate-400 hover:text-white rounded-lg">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Print Format Switcher Bar -->
+            <div class="bg-slate-100 px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-bold text-slate-600">Format PDF:</span>
+                    <button onclick="setPrintFormat('sales')" id="btn-format-sales" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 text-slate-900 shadow-xs transition">
+                        1. Sales (Jual)
+                    </button>
+                    <button onclick="setPrintFormat('admin')" id="btn-format-admin" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-slate-600 border border-slate-300 hover:bg-slate-50 transition">
+                        2. Admin (Modal & Profit)
+                    </button>
+                    <div class="h-5 w-px bg-slate-300 mx-1 hidden sm:block"></div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-bold text-amber-700">PPN Otomatis:</span>
+                        <select id="detail-ppn-auto" onchange="changeDetailAutoTax(this.value)" class="px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 border border-amber-400 text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500">
+                            <option value="Include PPN">Include PPN (Jual & Modal)</option>
+                            <option value="Exclude PPN">Exclude PPN +11% (Jual & Modal)</option>
+                            <option value="Custom">Kustom</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-semibold text-slate-600">Jual:</span>
+                        <select id="detail-ppn-jual" onchange="changeDetailTaxOption('jual', this.value)" class="px-2 py-1 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500">
+                            <option value="Include PPN">Include PPN</option>
+                            <option value="Exclude PPN">Exclude PPN (+11%)</option>
+                        </select>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-semibold text-slate-600">Modal:</span>
+                        <select id="detail-ppn-modal" onchange="changeDetailTaxOption('modal', this.value)" class="px-2 py-1 rounded-md text-xs font-semibold bg-white border border-slate-300 text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500">
+                            <option value="Include PPN">Include PPN</option>
+                            <option value="Exclude PPN">Exclude PPN (+11%)</option>
+                        </select>
+                    </div>
+                </div>
+                <button onclick="triggerPrintPDF()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs sm:text-sm font-bold flex items-center gap-2 shadow-sm transition">
+                    <i data-lucide="printer" class="w-4 h-4"></i>
+                    <span>Cetak / Simpan PDF</span>
+                </button>
+            </div>
+
+            <!-- Scrollable Document Preview Container -->
+            <div class="p-4 sm:p-6 overflow-y-auto bg-slate-200/70 flex-grow">
+                <div id="preview-container" class="bg-white shadow-md mx-auto max-w-4xl p-6 sm:p-8 rounded-lg border border-slate-300">
+                    <!-- Konten Dokumen PDF di-render di sini -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL REFERENSI MASTER ITEM ==================== -->
+    <div id="modal-master" class="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 hidden flex items-center justify-center p-3 sm:p-4 no-print">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+            <div class="px-5 py-4 bg-indigo-900 text-white flex items-center justify-between">
+                <div>
+                    <h3 class="font-bold text-base">Pilih Produk dari Master Item</h3>
+                    <p class="text-xs text-indigo-200">Klik tombol "Pilih" untuk memasukkan produk ke dalam form penawaran.</p>
+                </div>
+                <button onclick="closeMasterModal()" class="p-1.5 text-indigo-200 hover:text-white rounded-lg">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-4 border-b bg-slate-50">
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3"></i>
+                    <input type="text" id="search-master" onkeyup="renderMasterTable()" placeholder="Ketik nama barang, kode, atau merek..." class="w-full pl-10 pr-4 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                </div>
+            </div>
+            <div class="overflow-y-auto flex-grow p-0">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead class="bg-slate-100 sticky top-0 border-b border-slate-200 text-slate-600 uppercase font-bold">
+                        <tr>
+                            <th class="py-3 px-4">Gambar</th>
+                            <th class="py-3 px-4">Deskripsi Produk</th>
+                            <th class="py-3 px-4">Satuan</th>
+                            <th class="py-3 px-4 text-right">Harga Jual</th>
+                            <th class="py-3 px-4 text-right">Harga Modal</th>
+                            <th class="py-3 px-4 text-center">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="master-list-tbody" class="divide-y divide-slate-200">
+                        <!-- Diisi via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Area Khusus Print PDF -->
+    <div id="print-area" class="hidden"></div>
+
+    <script>
+        // ==================== KONFIGURASI DEFAULT & STATE ====================
+        const DEFAULT_RFQ_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTMxrl_kx7kTK-uSQUdkbxcnKzHPvfpTVGPyhhwq-XSSj_2UsSKSl2T5C_WCKMy1-EON1lB93drXJyp/pub?gid=578984068&single=true&output=csv";
+        const DEFAULT_MASTER_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vTMxrl_kx7kTK-uSQUdkbxcnKzHPvfpTVGPyhhwq-XSSj_2UsSKSl2T5C_WCKMy1-EON1lB93drXJyp/pub?gid=1335980537&single=true&output=csv";
+        const DEFAULT_APPSCRIPT_URL = "https://script.google.com/macros/s/AKfycbzpMNJm6Py8smAxpIgdthrcotUVfj5yNoFjoZhPWCDJAbnLrt3FzT2-fE0y_e6KX8H7EQ/exec";
+
+        let config = {
+            rfqCsvUrl: localStorage.getItem('gm_rfq_csv') || DEFAULT_RFQ_CSV,
+            masterCsvUrl: localStorage.getItem('gm_master_csv') || DEFAULT_MASTER_CSV,
+            appScriptUrl: localStorage.getItem('gm_appscript_url') || DEFAULT_APPSCRIPT_URL
+        };
+
+        let rfqDatabase = []; // Array of RFQ objects
+        let masterItems = []; // Array of Master Item objects
+        let currentFormItems = []; // Items currently being edited in form
+        let editingRfqNo = null; // Null if creating new, string if editing
+        let activeDetailRfqNo = null;
+        let currentPrintFormat = 'sales'; // 'sales' | 'admin'
+
+        // Data fallback sesuai contoh PDF jika offline / CSV kosong
+        const SAMPLE_FALLBACK_RFQ = [
+            {
+                noRfq: "RFQ20261211600",
+                penerima: "Ibu Helga",
+                pembuat: "Admin",
+                tanggal: "2026-12-12",
+                includePpn: "Include PPN",
+                includePpnModal: "Include PPN",
+                alamat: "Project",
+                keteranganUmum: "-",
+                items: [
+                    {
+                        gambar: "https://placehold.co/100x100/e2e8f0/475569?text=NIRO+GFN03",
+                        deskripsi: "NIRO FINEWOOD GFN03 BEAVER BROWN 15X90 @1,08 M2 STRUCTURED",
+                        keteranganItem: "",
+                        qty: 70,
+                        satuan: "DUS",
+                        hargaSatuan: 449500,
+                        hargaModal: 372954,
+                        diskon: 11.64
+                    }
+                ]
+            }
+        ];
+
+        // ==================== INISIALISASI ====================
+        window.onload = async function() {
+            lucide.createIcons();
+            loadSettingsToInputs();
+            
+            // Muat cache lokal terlebih dahulu agar instan
+            const cachedRfq = localStorage.getItem('gm_rfq_data');
+            if (cachedRfq) {
+                try {
+                    rfqDatabase = JSON.parse(cachedRfq);
+                } catch (e) {
+                    rfqDatabase = [];
+                }
+            }
+
+            renderDashboardTable();
+            await syncFromGoogleSheets(false);
+
+            // Jika setelah sinkronisasi tetap kosong (misal offline pertama kali), muat fallback
+            if (rfqDatabase.length === 0) {
+                rfqDatabase = [...SAMPLE_FALLBACK_RFQ];
+                renderDashboardTable();
+            }
+        };
+
+        // ==================== NOTIFIKASI TOAST ====================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-red-600 text-white',
+                info: 'bg-slate-800 text-white',
+                warning: 'bg-amber-500 text-slate-900'
+            };
+            const toast = document.createElement('div');
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium flex items-center justify-between gap-3 pointer-events-auto transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // ==================== NAVIGASI TAB ====================
+        function switchTab(tabName) {
+            ['dashboard', 'form', 'master', 'settings'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.add('hidden');
+                const navBtn = document.getElementById(`nav-${t}`);
+                if (navBtn) {
+                    navBtn.classList.remove('bg-slate-800', 'text-amber-400');
+                    navBtn.classList.add('text-slate-300');
+                }
+            });
+
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+            const activeNav = document.getElementById(`nav-${tabName}`);
+            if (activeNav) {
+                activeNav.classList.add('bg-slate-800', 'text-amber-400');
+                activeNav.classList.remove('text-slate-300');
+            }
+            if (tabName === 'master') renderMasterDatabaseTab();
+            lucide.createIcons();
+        }
+
+        // ==================== PARSING & SINKRONISASI CSV ====================
+        function parseNumberID(val) {
+            if (typeof val === 'number') return val;
+            if (!val) return 0;
+            let str = String(val).trim();
+            // Hapus simbol mata uang & persen
+            str = str.replace(/[Rp%\s]/gi, '');
+            // Deteksi format Indonesia (1.000.000,00) vs Internasional (1,000,000.00)
+            if (str.includes('.') && str.includes(',')) {
+                if (str.lastIndexOf(',') > str.lastIndexOf('.')) {
+                    str = str.replace(/\./g, '').replace(',', '.');
+                } else {
+                    str = str.replace(/,/g, '');
+                }
+            } else if (str.includes(',')) {
+                // Jika koma diikuti 2 digit di akhir, anggap desimal
+                const parts = str.split(',');
+                if (parts[parts.length - 1].length <= 2) {
+                    str = str.replace(',', '.');
+                } else {
+                    str = str.replace(/,/g, '');
+                }
+            } else if (str.includes('.')) {
+                const parts = str.split('.');
+                if (parts[parts.length - 1].length === 3) {
+                    str = str.replace(/\./g, '');
+                }
+            }
+            const num = parseFloat(str);
+            return isNaN(num) ? 0 : num;
+        }
+
+        function fetchCSV(url) {
+            const parseText = (csvText) => new Promise((resolve, reject) => {
+                if (!csvText || !csvText.trim() || csvText.trim().startsWith('<!DOCTYPE') || csvText.trim().startsWith('<html')) {
+                    reject(new Error('Respon bukan CSV valid atau akses sheet belum dipublikasikan'));
+                    return;
+                }
+                Papa.parse(csvText, {
+                    skipEmptyLines: true,
+                    complete: results => resolve(results.data),
+                    error: err => reject(err)
+                });
+            });
+
+            // Coba fetch langsung terlebih dahulu, lalu fallback ke beberapa proxy CORS
+            return fetch(url, { cache: 'no-store' })
+                .then(res => {
+                    if (!res.ok) throw new Error('Direct fetch failed');
+                    return res.text();
+                })
+                .then(text => parseText(text))
+                .catch(() => fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error('AllOrigins failed');
+                        return res.text();
+                    })
+                    .then(text => parseText(text))
+                )
+                .catch(() => fetch(`https://corsproxy.io/?${encodeURIComponent(url)}`)
+                    .then(res => {
+                        if (!res.ok) throw new Error('CorsProxy failed');
+                        return res.text();
+                    })
+                    .then(text => parseText(text))
+                );
+        }
+
+        async function syncFromGoogleSheets(manual = false) {
+            const syncBtn = document.getElementById('btn-sync');
+            if (syncBtn) syncBtn.classList.add('opacity-60', 'pointer-events-none');
+
+            let rfqOk = false;
+            let masterOk = false;
+
+            try {
+                // Gunakan cache-buster timestamp agar Google Sheets selalu mengirim data CSV terbaru
+                const separatorRfq = config.rfqCsvUrl.includes('?') ? '&' : '?';
+                const separatorMaster = config.masterCsvUrl.includes('?') ? '&' : '?';
+
+                // 1. Fetch Master Items CSV (MASTER_PRODUK)
+                if (config.masterCsvUrl) {
+                    try {
+                        const masterRows = await fetchCSV(`${config.masterCsvUrl}${separatorMaster}_t=${Date.now()}`);
+                        parseMasterCSV(masterRows);
+                        masterOk = true;
+                    } catch (errMaster) {
+                        console.warn("Master CSV fetch warning:", errMaster);
+                    }
+                }
+
+                // 2. Fetch RFQ Sheet CSV (data2_ppn)
+                if (config.rfqCsvUrl) {
+                    try {
+                        const rfqRows = await fetchCSV(`${config.rfqCsvUrl}${separatorRfq}_t=${Date.now()}`);
+                        parseRFQSheetCSV(rfqRows);
+                        rfqOk = true;
+                    } catch (errRfq) {
+                        console.warn("RFQ CSV fetch warning:", errRfq);
+                    }
+                }
+
+                // 3. Perkaya Master Item dengan item unik dari riwayat RFQ jika belum ada di Master
+                enrichMasterFromRFQHistory();
+
+                const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                if (rfqOk || masterOk) {
+                    document.getElementById('last-sync-info').textContent = `Terhubung ke Sheet (${rfqDatabase.length} RFQ, ${masterItems.length} Produk) • Sinkron: ${now} WIB`;
+                    if (manual) showToast(`Sinkronisasi sukses! (${rfqDatabase.length} RFQ & ${masterItems.length} Master Item)`, 'success');
+                } else {
+                    throw new Error('Kedua tautan CSV gagal diakses');
+                }
+            } catch (error) {
+                console.error("CSV Sync Error:", error);
+                const cachedMaster = localStorage.getItem('gm_master_cache');
+                if (cachedMaster && masterItems.length === 0) {
+                    try { masterItems = JSON.parse(cachedMaster); } catch(e) {}
+                }
+                document.getElementById('last-sync-info').textContent = `Mode Offline / Cache Lokal (${rfqDatabase.length} RFQ, ${masterItems.length} Produk)`;
+                if (manual) showToast('Tidak dapat membaca CSV publik. Pastikan "Publish to web" CSV aktif & cek koneksi.', 'warning');
+            } finally {
+                if (syncBtn) syncBtn.classList.remove('opacity-60', 'pointer-events-none');
+                renderDashboardTable();
+                renderMasterDatabaseTab();
+            }
+        }
+
+        function parseMasterCSV(rows) {
+            if (!rows || rows.length < 2) return;
+            // Cari baris header yang paling relevan
+            let headerIdx = 0;
+            for (let i = 0; i < Math.min(8, rows.length); i++) {
+                const rowStr = rows[i].join(' ').toLowerCase();
+                if (rowStr.includes('deskripsi') || rowStr.includes('nama') || rowStr.includes('item') || rowStr.includes('produk')) {
+                    headerIdx = i;
+                    break;
+                }
+            }
+
+            const headers = rows[headerIdx].map(h => (h || '').toLowerCase().trim());
+            const idxImg = headers.findIndex(h => h.includes('gambar') || h.includes('foto') || h.includes('image') || h.includes('url') || h.includes('link'));
+            const idxDesc = headers.findIndex(h => h.includes('deskripsi') || h.includes('nama') || h.includes('produk') || h.includes('barang') || h.includes('item'));
+            const idxUnit = headers.findIndex(h => h.includes('satuan') || h.includes('uom') || h.includes('unit'));
+            const idxSell = headers.findIndex(h => h.includes('jual') || (h.includes('harga') && !h.includes('modal') && !h.includes('nett')));
+            const idxCost = headers.findIndex(h => h.includes('modal') || h.includes('beli') || h.includes('hpp'));
+
+            const parsedMap = new Map();
+            for (let i = headerIdx + 1; i < rows.length; i++) {
+                const r = rows[i];
+                if (!r || r.length === 0) continue;
+
+                // Deteksi otomatis kolom gambar & deskripsi jika header tidak standar
+                let imgUrl = idxImg >= 0 ? (r[idxImg] || '').trim() : '';
+                if (!imgUrl.startsWith('http')) {
+                    const foundHttp = r.find(cell => typeof cell === 'string' && cell.trim().startsWith('http'));
+                    if (foundHttp) imgUrl = foundHttp.trim();
+                }
+
+                let desc = idxDesc >= 0 ? (r[idxDesc] || '').trim() : '';
+                if (!desc) {
+                    // Ambil teks terpanjang non-URL sebagai deskripsi
+                    const candidates = r.filter(c => c && !c.trim().startsWith('http') && isNaN(parseNumberID(c)));
+                    if (candidates.length > 0) desc = candidates.sort((a, b) => b.length - a.length)[0].trim();
+                }
+
+                if (!desc || desc.toLowerCase().includes('total')) continue;
+
+                const unit = (idxUnit >= 0 && r[idxUnit]) ? r[idxUnit].trim().toUpperCase() : 'DUS';
+                const sell = parseNumberID(idxSell >= 0 ? r[idxSell] : 0);
+                const cost = parseNumberID(idxCost >= 0 ? r[idxCost] : 0);
+
+                parsedMap.set(desc.toLowerCase(), {
+                    gambar: imgUrl,
+                    deskripsi: desc,
+                    satuan: unit || 'PCS',
+                    hargaSatuan: sell,
+                    hargaModal: cost
+                });
+            }
+
+            if (parsedMap.size > 0) {
+                masterItems = Array.from(parsedMap.values());
+                localStorage.setItem('gm_master_cache', JSON.stringify(masterItems));
+            }
+        }
+
+        function parseRFQSheetCSV(rows) {
+            if (!rows || rows.length < 2) return;
+
+            const groupedRFQs = new Map();
+            let currentMeta = {
+                noRfq: '',
+                penerima: '',
+                pembuat: 'Admin',
+                tanggal: new Date().toISOString().split('T')[0],
+                includePpn: 'Include PPN',
+                alamat: 'Project',
+                keteranganUmum: '-'
+            };
+            let activeHeaders = null;
+
+            // Parser cerdas multi-blok & tabular appendRow (hasil doPost Apps Script maupun sheet manual)
+            for (let i = 0; i < rows.length; i++) {
+                const r = rows[i];
+                if (!r || r.every(c => !c || String(c).trim() === '')) continue;
+
+                const col0 = (r[0] || '').toLowerCase().trim();
+                const col1 = (r[1] || '').trim();
+                const col2 = (r[2] || '').trim();
+                const kvVal = (col1 === ':' ? col2 : col1) || col2;
+
+                // 1. Cek apakah baris ini adalah Metadata Header (Key-Value)
+                if (col0 === 'no rfq' || col0.startsWith('no rfq')) {
+                    if (kvVal && !kvVal.toLowerCase().includes('penerima')) {
+                        currentMeta = {
+                            noRfq: kvVal,
+                            penerima: '',
+                            pembuat: 'Admin',
+                            tanggal: new Date().toISOString().split('T')[0],
+                            includePpn: 'Include PPN',
+                            alamat: 'Project',
+                            keteranganUmum: '-'
+                        };
+                        activeHeaders = null;
+                        continue;
+                    }
+                }
+                if (col0.includes('nama penerima') || col0.includes('kepada')) { currentMeta.penerima = kvVal; continue; }
+                if (col0.includes('nama pembuat') || col0.includes('dibuat')) { currentMeta.pembuat = kvVal || 'Admin'; continue; }
+                if (col0.includes('tanggal')) { if (kvVal) currentMeta.tanggal = normalizeDate(kvVal); continue; }
+                if (col0.includes('include ppn') || col0 === 'ppn') { currentMeta.includePpn = kvVal || 'Include PPN'; continue; }
+                if (col0.includes('alamat')) { currentMeta.alamat = kvVal || 'Project'; continue; }
+                if (col0.includes('keterangan umum')) { currentMeta.keteranganUmum = kvVal || '-'; continue; }
+
+                // 2. Cek apakah baris ini adalah Header Tabel Item
+                const rowLower = r.map(c => (c || '').toLowerCase().trim());
+                if (rowLower.includes('deskripsi') && (rowLower.includes('qty') || rowLower.includes('harga satuan') || rowLower.includes('satuan'))) {
+                    activeHeaders = rowLower;
+                    continue;
+                }
+
+                // 3. Jika sudah melewati header tabel, baca baris item
+                if (activeHeaders) {
+                    const getCol = (kwList) => {
+                        for (const kw of kwList) {
+                            const idx = activeHeaders.findIndex(h => h.includes(kw));
+                            if (idx >= 0 && r[idx] !== undefined) return String(r[idx]).trim();
+                        }
+                        return '';
+                    };
+
+                    const rowRfqNo = getCol(['no rfq', 'nomor rfq']) || currentMeta.noRfq;
+                    const desc = getCol(['deskripsi', 'nama produk', 'barang']);
+
+                    if (!rowRfqNo || !desc || desc.toLowerCase().startsWith('total') || desc.toLowerCase().startsWith('subtotal')) {
+                        continue;
+                    }
+
+                    if (!groupedRFQs.has(rowRfqNo)) {
+                        const rawPpn = getCol(['ppn']) || currentMeta.includePpn || 'Include PPN';
+                        const normalizedPpnJual = rawPpn.toLowerCase().includes('exclude') ? 'Exclude PPN' : 'Include PPN';
+                        groupedRFQs.set(rowRfqNo, {
+                            noRfq: rowRfqNo,
+                            penerima: getCol(['penerima', 'kepada']) || currentMeta.penerima || 'Pelanggan',
+                            pembuat: getCol(['pembuat', 'dibuat']) || currentMeta.pembuat || 'Admin',
+                            tanggal: normalizeDate(getCol(['tanggal']) || currentMeta.tanggal),
+                            includePpn: normalizedPpnJual,
+                            includePpnModal: 'Include PPN',
+                            alamat: getCol(['alamat']) || currentMeta.alamat || 'Project',
+                            keteranganUmum: getCol(['keterangan umum']) || currentMeta.keteranganUmum || '-',
+                            items: []
+                        });
+                    }
+
+                    const rawImg = getCol(['gambar', 'foto', 'image']);
+                    groupedRFQs.get(rowRfqNo).items.push({
+                        gambar: rawImg.startsWith('http') ? rawImg : '',
+                        deskripsi: desc,
+                        keteranganItem: getCol(['keterangan item', 'keterangan', 'ket']),
+                        qty: parseNumberID(getCol(['qty', 'jumlah'])) || 1,
+                        satuan: (getCol(['satuan', 'uom']) || 'PCS').toUpperCase(),
+                        hargaSatuan: parseNumberID(getCol(['harga satuan', 'jual', 'harga'])),
+                        hargaModal: parseNumberID(getCol(['harga modal', 'modal'])),
+                        diskon: parseNumberID(getCol(['diskon', 'disc']))
+                    });
+                } else if (r.length >= 14 && String(r[0] || '').trim() !== '' && String(r[9] || '').trim() !== '') {
+                    // Fallback jika sheet appendRow hasil doPost tidak memiliki baris header eksplisit
+                    const rowRfqNo = String(r[0]).trim();
+                    const desc = String(r[9]).trim();
+                    if (!groupedRFQs.has(rowRfqNo)) {
+                        const rawPpn = String(r[4] || 'Include PPN');
+                        groupedRFQs.set(rowRfqNo, {
+                            noRfq: rowRfqNo,
+                            penerima: String(r[1] || 'Pelanggan').trim(),
+                            pembuat: String(r[2] || 'Admin').trim(),
+                            tanggal: normalizeDate(String(r[3] || '')),
+                            includePpn: rawPpn.toLowerCase().includes('exclude') ? 'Exclude PPN' : 'Include PPN',
+                            includePpnModal: 'Include PPN',
+                            alamat: String(r[5] || 'Project').trim(),
+                            keteranganUmum: String(r[6] || '-').trim(),
+                            items: []
+                        });
+                    }
+                    const rawImg = String(r[8] || '').trim();
+                    groupedRFQs.get(rowRfqNo).items.push({
+                        gambar: rawImg.startsWith('http') ? rawImg : '',
+                        deskripsi: desc,
+                        keteranganItem: String(r[10] || '').trim(),
+                        qty: parseNumberID(r[11]) || 1,
+                        satuan: (String(r[12] || 'PCS').trim()).toUpperCase(),
+                        hargaSatuan: parseNumberID(r[13]),
+                        hargaModal: parseNumberID(r[14]),
+                        diskon: parseNumberID(r[15])
+                    });
+                }
+            }
+
+            // Gabungkan seluruh hasil CSV ke dalam rfqDatabase lokal secara utuh
+            if (groupedRFQs.size > 0) {
+                const localEditedMap = new Map(
+                    rfqDatabase.filter(x => x.isLocalEdited).map(x => [x.noRfq, x])
+                );
+
+                const mergedList = [];
+                groupedRFQs.forEach((sheetRfq, rfqKey) => {
+                    if (sheetRfq.items.length === 0) return;
+                    if (localEditedMap.has(rfqKey)) {
+                        mergedList.push(localEditedMap.get(rfqKey));
+                        localEditedMap.delete(rfqKey);
+                    } else {
+                        mergedList.push(sheetRfq);
+                    }
+                });
+
+                localEditedMap.forEach(localOnlyRfq => {
+                    mergedList.unshift(localOnlyRfq);
+                });
+
+                rfqDatabase = mergedList;
+                localStorage.setItem('gm_rfq_data', JSON.stringify(rfqDatabase));
+            }
+        }
+
+        function enrichMasterFromRFQHistory() {
+            const existingMap = new Map(masterItems.map(m => [m.deskripsi.toLowerCase(), m]));
+            let updated = false;
+
+            rfqDatabase.forEach(rfq => {
+                (rfq.items || []).forEach(it => {
+                    const key = (it.deskripsi || '').toLowerCase().trim();
+                    if (key && !existingMap.has(key)) {
+                        existingMap.set(key, {
+                            gambar: it.gambar || '',
+                            deskripsi: it.deskripsi.trim(),
+                            satuan: it.satuan || 'PCS',
+                            hargaSatuan: it.hargaSatuan || 0,
+                            hargaModal: it.hargaModal || 0
+                        });
+                        updated = true;
+                    }
+                });
+            });
+
+            if (updated) {
+                masterItems = Array.from(existingMap.values());
+                localStorage.setItem('gm_master_cache', JSON.stringify(masterItems));
+            }
+        }
+
+        function normalizeDate(dateStr) {
+            if (!dateStr) return new Date().toISOString().split('T')[0];
+            if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+            const d = new Date(dateStr);
+            if (!isNaN(d.getTime())) return d.toISOString().split('T')[0];
+            return new Date().toISOString().split('T')[0];
+        }
+
+        // ==================== KALKULASI ITEM & TOTAL ====================
+        function isExcludeTax(val) {
+            return String(val || '').toLowerCase().includes('exclude');
+        }
+
+        function calcItemMetrics(item, isModalExclude = false) {
+            const qty = parseFloat(item.qty) || 0;
+            const sell = parseFloat(item.hargaSatuan) || 0;
+            const rawCost = parseFloat(item.hargaModal) || 0;
+            const effectiveCost = isModalExclude ? rawCost * 1.11 : rawCost;
+            const disc = parseFloat(item.diskon) || 0;
+
+            const nett = sell - (sell * (disc / 100));
+            const total = nett * qty;
+            const totalModal = effectiveCost * qty;
+            const profit = total - totalModal;
+            const margin = total > 0 ? (profit / total) * 100 : 0;
+
+            return { qty, sell, rawCost, effectiveCost, disc, nett, total, totalModal, profit, margin };
+        }
+
+        function calcRFQSummary(rfq) {
+            const isJualExclude = isExcludeTax(rfq.includePpn);
+            const isModalExclude = isExcludeTax(rfq.includePpnModal);
+
+            let totalQty = 0;
+            let subtotal = 0;
+            let baseModal = 0;
+            let totalModal = 0;
+            let totalProfit = 0;
+
+            (rfq.items || []).forEach(it => {
+                const m = calcItemMetrics(it, isModalExclude);
+                totalQty += m.qty;
+                subtotal += m.total;
+                baseModal += (m.rawCost * m.qty);
+                totalModal += m.totalModal;
+                totalProfit += m.profit;
+            });
+
+            const ppnAmount = isJualExclude ? subtotal * 0.11 : 0;
+            const modalPpnAmount = isModalExclude ? baseModal * 0.11 : 0;
+            const grandTotal = subtotal + ppnAmount;
+            const overallMargin = subtotal > 0 ? (totalProfit / subtotal) * 100 : 0;
+
+            return {
+                isJualExclude,
+                isModalExclude,
+                totalQty,
+                subtotal,
+                ppnAmount,
+                grandTotal,
+                baseModal,
+                modalPpnAmount,
+                totalModal,
+                totalProfit,
+                overallMargin
+            };
+        }
+
+        // ==================== FORMATTER MATA UANG & TANGGAL ====================
+        function formatIDR(num) {
+            return new Intl.NumberFormat('id-ID', {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0
+            }).format(Math.round(num || 0));
+        }
+
+        function formatIDRDecimal(num) {
+            return new Intl.NumberFormat('id-ID', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(num || 0);
+        }
+
+        function formatTanggalIndo(dateStr) {
+            if (!dateStr) return '-';
+            const bulan = [
+                'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+                'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+            ];
+            const parts = dateStr.split('-');
+            if (parts.length === 3) {
+                const y = parts[0];
+                const m = parseInt(parts[1], 10) - 1;
+                const d = parseInt(parts[2], 10);
+                if (bulan[m]) return `${d} ${bulan[m]} ${y}`;
+            }
+            return dateStr;
+        }
+
+        // ==================== RENDER DASHBOARD ====================
+        function renderDashboardTable() {
+            const keyword = (document.getElementById('search-rfq').value || '').toLowerCase();
+            const tbody = document.getElementById('rfq-list-tbody');
+            tbody.innerHTML = '';
+
+            let sumSales = 0;
+            let sumProfit = 0;
+
+            const filtered = rfqDatabase.filter(rfq => {
+                const s = calcRFQSummary(rfq);
+                sumSales += s.grandTotal;
+                sumProfit += s.totalProfit;
+
+                return (
+                    rfq.noRfq.toLowerCase().includes(keyword) ||
+                    rfq.penerima.toLowerCase().includes(keyword) ||
+                    rfq.pembuat.toLowerCase().includes(keyword) ||
+                    rfq.alamat.toLowerCase().includes(keyword)
+                );
+            });
+
+            // Update KPI Cards
+            document.getElementById('stat-total-rfq').textContent = rfqDatabase.length;
+            document.getElementById('stat-total-sales').textContent = 'Rp ' + formatIDR(sumSales);
+            document.getElementById('stat-total-profit').textContent = 'Rp ' + formatIDR(sumProfit);
+            document.getElementById('stat-master-items').textContent = masterItems.length;
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-10 text-center text-slate-400">
+                            Tidak ada data penawaran harga yang ditemukan.
+                        </td>
+                    </tr>`;
+                return;
+            }
+
+            filtered.forEach(rfq => {
+                const summary = calcRFQSummary(rfq);
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-amber-50/50 transition cursor-pointer group";
+                tr.onclick = () => openDetailModal(rfq.noRfq);
+
+                tr.innerHTML = `
+                    <td class="py-3.5 px-4 font-bold text-blue-600 group-hover:text-amber-600 underline decoration-blue-200 underline-offset-4">
+                        ${rfq.noRfq}
+                    </td>
+                    <td class="py-3.5 px-4 text-slate-600 whitespace-nowrap">${formatTanggalIndo(rfq.tanggal)}</td>
+                    <td class="py-3.5 px-4">
+                        <div class="font-semibold text-slate-800">${rfq.penerima}</div>
+                        <div class="text-xs text-slate-400">${rfq.alamat}</div>
+                    </td>
+                    <td class="py-3.5 px-4 text-slate-600">${rfq.pembuat}</td>
+                    <td class="py-3.5 px-4 text-center">
+                        <span class="px-2.5 py-1 bg-slate-100 text-slate-700 rounded-full text-xs font-semibold">
+                            ${rfq.items.length} item
+                        </span>
+                    </td>
+                    <td class="py-3.5 px-4 text-right font-bold text-slate-800 whitespace-nowrap">
+                        Rp ${formatIDR(summary.grandTotal)}
+                    </td>
+                    <td class="py-3.5 px-4 text-center" onclick="event.stopPropagation()">
+                        <div class="flex items-center justify-center gap-1.5">
+                            <button onclick="openDetailModal('${rfq.noRfq}')" title="Lihat & Print PDF" class="p-1.5 bg-slate-100 hover:bg-amber-500 hover:text-slate-900 text-slate-600 rounded-lg transition">
+                                <i data-lucide="eye" class="w-4 h-4"></i>
+                            </button>
+                            <button onclick="openEditRFQForm('${rfq.noRfq}')" title="Edit RFQ" class="p-1.5 bg-slate-100 hover:bg-blue-600 hover:text-white text-slate-600 rounded-lg transition">
+                                <i data-lucide="edit-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            lucide.createIcons();
+        }
+
+        // ==================== FORM CREATE & EDIT LOGIC ====================
+        function generateNewRFQNumber() {
+            const now = new Date();
+            const y = now.getFullYear();
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const d = String(now.getDate()).padStart(2, '0');
+            const rand = Math.floor(100 + Math.random() * 900);
+            return `RFQ${y}${m}${d}${rand}`;
+        }
+
+        function openNewRFQForm() {
+            editingRfqNo = null;
+            document.getElementById('form-mode-badge').textContent = 'BUAT BARU';
+            document.getElementById('form-mode-badge').className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-amber-100 text-amber-800';
+            document.getElementById('form-title').textContent = 'Formulir Penawaran Harga Baru';
+
+            document.getElementById('field-no-rfq').value = generateNewRFQNumber();
+            document.getElementById('field-no-rfq').readOnly = false;
+            document.getElementById('field-penerima').value = '';
+            document.getElementById('field-pembuat').value = 'Admin';
+            document.getElementById('field-tanggal').value = new Date().toISOString().split('T')[0];
+            document.getElementById('field-ppn-master').value = 'Include PPN';
+            document.getElementById('field-ppn').value = 'Include PPN';
+            document.getElementById('field-ppn-modal').value = 'Include PPN';
+            document.getElementById('field-alamat').value = 'Project';
+            document.getElementById('field-keterangan').value = '-';
+
+            currentFormItems = [];
+            addEmptyItemRow();
+            switchTab('form');
+        }
+
+        function openEditRFQForm(noRfq) {
+            const rfq = rfqDatabase.find(x => x.noRfq === noRfq);
+            if (!rfq) return;
+
+            closeDetailModal();
+            editingRfqNo = noRfq;
+            document.getElementById('form-mode-badge').textContent = 'MODE EDIT';
+            document.getElementById('form-mode-badge').className = 'px-2.5 py-0.5 text-xs font-bold rounded-full bg-blue-100 text-blue-800';
+            document.getElementById('form-title').textContent = `Edit Penawaran: ${noRfq}`;
+
+            document.getElementById('field-no-rfq').value = rfq.noRfq;
+            document.getElementById('field-penerima').value = rfq.penerima;
+            document.getElementById('field-pembuat').value = rfq.pembuat;
+            document.getElementById('field-tanggal').value = rfq.tanggal;
+            document.getElementById('field-ppn').value = isExcludeTax(rfq.includePpn) ? 'Exclude PPN' : 'Include PPN';
+            document.getElementById('field-ppn-modal').value = isExcludeTax(rfq.includePpnModal) ? 'Exclude PPN' : 'Include PPN';
+            syncMasterTaxDropdown();
+            document.getElementById('field-alamat').value = rfq.alamat;
+            document.getElementById('field-keterangan').value = rfq.keteranganUmum;
+
+            currentFormItems = JSON.parse(JSON.stringify(rfq.items));
+            renderFormItemsTable();
+            switchTab('form');
+        }
+
+        function applyAutoTaxOption(val) {
+            if (val === 'Include PPN' || val === 'Exclude PPN') {
+                document.getElementById('field-ppn').value = val;
+                document.getElementById('field-ppn-modal').value = val;
+                recalculateAllItems();
+            }
+        }
+
+        function syncMasterTaxDropdown() {
+            const jual = document.getElementById('field-ppn').value;
+            const modal = document.getElementById('field-ppn-modal').value;
+            const master = document.getElementById('field-ppn-master');
+            if (!master) return;
+            master.value = (jual === modal) ? jual : 'Custom';
+        }
+
+        function addEmptyItemRow(prefill = null) {
+            currentFormItems.push({
+                gambar: prefill?.gambar || '',
+                deskripsi: prefill?.deskripsi || '',
+                keteranganItem: prefill?.keteranganItem || '',
+                qty: prefill?.qty || 1,
+                satuan: prefill?.satuan || 'DUS',
+                hargaSatuan: prefill?.hargaSatuan || 0,
+                hargaModal: prefill?.hargaModal || 0,
+                diskon: prefill?.diskon || 0
+            });
+            renderFormItemsTable();
+        }
+
+        function removeFormItem(index) {
+            if (currentFormItems.length <= 1) {
+                showToast('Minimal harus terdapat 1 baris item.', 'warning');
+                return;
+            }
+            currentFormItems.splice(index, 1);
+            renderFormItemsTable();
+        }
+
+        function updateItemField(index, field, value) {
+            if (['qty', 'hargaSatuan', 'hargaModal', 'diskon'].includes(field)) {
+                currentFormItems[index][field] = parseFloat(value) || 0;
+            } else {
+                currentFormItems[index][field] = value;
+            }
+            updateRowCalculationsDOM(index);
+            updateFormSummaryDOM();
+        }
+
+        function renderFormItemsTable() {
+            const tbody = document.getElementById('form-items-tbody');
+            tbody.innerHTML = '';
+            const isModalExclude = isExcludeTax(document.getElementById('field-ppn-modal')?.value);
+
+            currentFormItems.forEach((item, idx) => {
+                const m = calcItemMetrics(item, isModalExclude);
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 align-top';
+
+                tr.innerHTML = `
+                    <td class="py-2.5 px-2 text-center font-bold text-slate-500 pt-4">${idx + 1}</td>
+                    <td class="py-2.5 px-2">
+                        <input type="text" value="${item.keteranganItem}" oninput="updateItemField(${idx}, 'keteranganItem', this.value)" placeholder="Opsional..." class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </td>
+                    <td class="py-2.5 px-2">
+                        <input type="number" step="any" min="0" value="${item.qty}" oninput="updateItemField(${idx}, 'qty', this.value)" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm text-center font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </td>
+                    <td class="py-2.5 px-2">
+                        <input type="text" value="${item.satuan}" oninput="updateItemField(${idx}, 'satuan', this.value)" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs uppercase font-semibold focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </td>
+                    <td class="py-2.5 px-2">
+                        <input type="number" step="any" min="0" value="${item.hargaSatuan}" oninput="updateItemField(${idx}, 'hargaSatuan', this.value)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-right font-bold text-slate-900 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </td>
+                    <td class="py-2.5 px-2">
+                        <input type="number" step="any" min="0" value="${item.hargaModal}" oninput="updateItemField(${idx}, 'hargaModal', this.value)" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-right font-semibold text-slate-700 focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </td>
+                    <td class="py-2.5 px-2">
+                        <input type="number" step="any" min="0" max="100" value="${item.diskon}" oninput="updateItemField(${idx}, 'diskon', this.value)" class="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-sm text-center font-semibold focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                    </td>
+                    <td id="cell-nett-${idx}" class="py-2.5 px-2 text-right font-bold text-sm text-slate-800 bg-slate-100/70 pt-4">
+                        ${formatIDR(m.nett)}
+                    </td>
+                    <td id="cell-profit-${idx}" class="py-2.5 px-2 text-right font-bold text-sm ${m.profit >= 0 ? 'text-emerald-600' : 'text-red-600'} bg-emerald-50/40 pt-4">
+                        ${formatIDR(m.profit)}
+                    </td>
+                    <td id="cell-margin-${idx}" class="py-2.5 px-2 text-center font-semibold text-slate-700 bg-emerald-50/40 pt-4">
+                        ${m.margin.toFixed(2)}%
+                    </td>
+                    <td id="cell-total-${idx}" class="py-2.5 px-2 text-right font-extrabold text-sm text-slate-900 bg-amber-50/50 pt-4">
+                        ${formatIDR(m.total)}
+                    </td>
+                    <td class="py-2.5 px-2 text-center pt-3">
+                        <button type="button" onclick="removeFormItem(${idx})" class="p-1.5 text-red-500 hover:bg-red-50 rounded transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            updateFormSummaryDOM();
+            lucide.createIcons();
+        }
+
+        function updateRowCalculationsDOM(idx) {
+            const isModalExclude = isExcludeTax(document.getElementById('field-ppn-modal')?.value);
+            const m = calcItemMetrics(currentFormItems[idx], isModalExclude);
+            document.getElementById(`cell-nett-${idx}`).textContent = formatIDR(m.nett);
+            const profitEl = document.getElementById(`cell-profit-${idx}`);
+            profitEl.textContent = formatIDR(m.profit);
+            profitEl.className = `py-2.5 px-2 text-right font-bold text-sm ${m.profit >= 0 ? 'text-emerald-600' : 'text-red-600'} bg-emerald-50/40 pt-4`;
+            document.getElementById(`cell-margin-${idx}`).textContent = `${m.margin.toFixed(2)}%`;
+            document.getElementById(`cell-total-${idx}`).textContent = formatIDR(m.total);
+        }
+
+        function recalculateAllItems() {
+            currentFormItems.forEach((_, idx) => updateRowCalculationsDOM(idx));
+            updateFormSummaryDOM();
+        }
+
+        function updateFormSummaryDOM() {
+            const tempRfq = {
+                includePpn: document.getElementById('field-ppn').value,
+                includePpnModal: document.getElementById('field-ppn-modal').value,
+                items: currentFormItems
+            };
+            const s = calcRFQSummary(tempRfq);
+            document.getElementById('summary-qty').textContent = s.totalQty;
+            document.getElementById('summary-subtotal').textContent = 'Rp ' + formatIDR(s.subtotal);
+
+            const ppnRow = document.getElementById('summary-ppn-row');
+            if (s.isJualExclude) {
+                ppnRow.classList.remove('hidden');
+                document.getElementById('summary-ppn').textContent = '+ Rp ' + formatIDR(s.ppnAmount);
+            } else {
+                ppnRow.classList.add('hidden');
+            }
+
+            document.getElementById('summary-modal-label').textContent = s.isModalExclude
+                ? 'Total Modal (+PPN Beli 11%):'
+                : 'Total Modal (Include PPN):';
+            document.getElementById('summary-modal').textContent = 'Rp ' + formatIDR(s.totalModal);
+            document.getElementById('summary-profit').textContent = 'Rp ' + formatIDR(s.totalProfit);
+            document.getElementById('summary-margin').textContent = s.overallMargin.toFixed(2) + '%';
+            document.getElementById('summary-total').textContent = 'Rp ' + formatIDR(s.grandTotal);
+        }
+
+        async function saveRFQ(pushToSheet = false) {
+            const noRfq = document.getElementById('field-no-rfq').value.trim();
+            const penerima = document.getElementById('field-penerima').value.trim();
+            const pembuat = document.getElementById('field-pembuat').value.trim();
+            const tanggal = document.getElementById('field-tanggal').value;
+            const includePpn = document.getElementById('field-ppn').value;
+            const includePpnModal = document.getElementById('field-ppn-modal').value;
+            const alamat = document.getElementById('field-alamat').value.trim();
+            const keteranganUmum = document.getElementById('field-keterangan').value.trim();
+
+            if (!noRfq || !penerima) {
+                showToast('Harap isi Nomor RFQ dan Nama Penerima!', 'error');
+                return;
+            }
+
+            const validItems = currentFormItems.filter(it => it.deskripsi.trim() !== '');
+            if (validItems.length === 0) {
+                showToast('Minimal harus ada 1 item produk dengan deskripsi yang valid!', 'error');
+                return;
+            }
+
+            const newRfqObj = {
+                noRfq,
+                penerima,
+                pembuat: pembuat || 'Admin',
+                tanggal,
+                includePpn,
+                includePpnModal,
+                alamat: alamat || 'Project',
+                keteranganUmum: keteranganUmum || '-',
+                items: validItems,
+                isLocalEdited: true
+            };
+
+            if (editingRfqNo) {
+                const idx = rfqDatabase.findIndex(x => x.noRfq === editingRfqNo);
+                if (idx >= 0) rfqDatabase[idx] = newRfqObj;
+                else rfqDatabase.unshift(newRfqObj);
+            } else {
+                const dupIdx = rfqDatabase.findIndex(x => x.noRfq === noRfq);
+                if (dupIdx >= 0) rfqDatabase[dupIdx] = newRfqObj;
+                else rfqDatabase.unshift(newRfqObj);
+            }
+
+            localStorage.setItem('gm_rfq_data', JSON.stringify(rfqDatabase));
+            showToast(`Penawaran ${noRfq} berhasil disimpan secara lokal!`, 'success');
+
+            if (pushToSheet) {
+                if (!config.appScriptUrl) {
+                    showToast('URL AppScript belum diatur di menu Koneksi Sheet. Data tersimpan di lokal.', 'warning');
+                } else {
+                    try {
+                        showToast('Mengirim data ke Google Apps Script...', 'info');
+                        await fetch(config.appScriptUrl, {
+                            method: 'POST',
+                            mode: 'no-cors',
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            body: JSON.stringify(newRfqObj)
+                        });
+                        showToast('Data terkirim ke Google Apps Script!', 'success');
+                        setTimeout(() => syncFromGoogleSheets(false), 1500);
+                    } catch (err) {
+                        showToast('Gagal mengirim ke AppScript: ' + err.message, 'error');
+                    }
+                }
+            }
+
+            renderDashboardTable();
+            switchTab('dashboard');
+            openDetailModal(noRfq);
+        }
+
+        // ==================== MASTER ITEM MODAL ====================
+        function openMasterModal() {
+            document.getElementById('modal-master').classList.remove('hidden');
+            renderMasterTable();
+        }
+
+        function closeMasterModal() {
+            document.getElementById('modal-master').classList.add('hidden');
+        }
+
+        function renderMasterTable() {
+            const kw = (document.getElementById('search-master').value || '').toLowerCase();
+            const tbody = document.getElementById('master-list-tbody');
+            tbody.innerHTML = '';
+
+            const filtered = masterItems.filter(m => m.deskripsi.toLowerCase().includes(kw));
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400">Data master item tidak ditemukan atau belum disinkronkan.</td></tr>`;
+                return;
+            }
+
+            filtered.slice(0, 100).forEach((item, idx) => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-indigo-50/50 transition';
+                tr.innerHTML = `
+                    <td class="py-2.5 px-4">
+                        <img src="${item.gambar || 'https://placehold.co/50x50/e2e8f0/64748b?text=Item'}" onerror="this.src='https://placehold.co/50x50/e2e8f0/64748b?text=Item'" class="w-10 h-10 rounded object-cover border border-slate-200">
+                    </td>
+                    <td class="py-2.5 px-4 font-medium text-slate-800">${item.deskripsi}</td>
+                    <td class="py-2.5 px-4 text-slate-600">${item.satuan}</td>
+                    <td class="py-2.5 px-4 text-right font-semibold text-slate-800">Rp ${formatIDR(item.hargaSatuan)}</td>
+                    <td class="py-2.5 px-4 text-right text-slate-500">Rp ${formatIDR(item.hargaModal)}</td>
+                    <td class="py-2.5 px-4 text-center">
+                        <button type="button" onclick='selectMasterItem(${JSON.stringify(item).replace(/'/g, "&#39;")})' class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold transition">
+                            + Pilih
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function selectMasterItem(item) {
+            // Jika baris pertama masih kosong, timpa baris pertama
+            if (currentFormItems.length === 1 && !currentFormItems[0].deskripsi) {
+                currentFormItems[0] = {
+                    gambar: item.gambar || '',
+                    deskripsi: item.deskripsi || '',
+                    keteranganItem: '',
+                    qty: 1,
+                    satuan: item.satuan || 'PCS',
+                    hargaSatuan: item.hargaSatuan || 0,
+                    hargaModal: item.hargaModal || 0,
+                    diskon: 0
+                };
+                renderFormItemsTable();
+            } else {
+                addEmptyItemRow(item);
+            }
+            closeMasterModal();
+            showToast('Produk ditambahkan dari Master Item!', 'success');
+        }
+
+        function renderMasterDatabaseTab() {
+            const kw = (document.getElementById('search-master-tab')?.value || '').toLowerCase();
+            const tbody = document.getElementById('master-db-tbody');
+            const countEl = document.getElementById('master-db-count');
+            if (!tbody) return;
+
+            const filtered = masterItems.filter(m =>
+                m.deskripsi.toLowerCase().includes(kw) ||
+                m.satuan.toLowerCase().includes(kw)
+            );
+
+            if (countEl) countEl.textContent = `Menampilkan ${filtered.length} dari ${masterItems.length} Produk`;
+            tbody.innerHTML = '';
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" class="py-10 text-center text-slate-400">Belum ada data Master Item yang cocok.</td></tr>`;
+                return;
+            }
+
+            filtered.forEach((item, idx) => {
+                const margin = item.hargaSatuan > 0 ? (((item.hargaSatuan - item.hargaModal) / item.hargaSatuan) * 100) : 0;
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition';
+                tr.innerHTML = `
+                    <td class="py-3 px-4 text-center text-slate-500 font-medium">${idx + 1}</td>
+                    <td class="py-3 px-4">
+                        <img src="${item.gambar || 'https://placehold.co/60x60/f1f5f9/94a3b8?text=No+Img'}" onerror="this.src='https://placehold.co/60x60/f1f5f9/94a3b8?text=Err'" class="w-11 h-11 rounded-lg object-cover border border-slate-200 bg-white">
+                    </td>
+                    <td class="py-3 px-4 font-semibold text-slate-800">${item.deskripsi}</td>
+                    <td class="py-3 px-4 text-center"><span class="px-2 py-0.5 bg-slate-100 rounded text-xs font-semibold text-slate-600">${item.satuan}</span></td>
+                    <td class="py-3 px-4 text-right font-bold text-slate-800">Rp ${formatIDR(item.hargaSatuan)}</td>
+                    <td class="py-3 px-4 text-right text-slate-500">Rp ${formatIDR(item.hargaModal)}</td>
+                    <td class="py-3 px-4 text-center font-semibold ${margin >= 0 ? 'text-emerald-600' : 'text-red-600'}">${margin.toFixed(1)}%</td>
+                    <td class="py-3 px-4 text-center">
+                        <button onclick='useMasterItemInNewRFQ(${JSON.stringify(item).replace(/'/g, "&#39;")})' class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-900 rounded-lg text-xs font-bold transition">
+                            Buat RFQ
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function useMasterItemInNewRFQ(item) {
+            openNewRFQForm();
+            selectMasterItem(item);
+        }
+
+        function copyAppScriptCode() {
+            const textarea = document.getElementById('appscript-template');
+            textarea.select();
+            document.execCommand('copy');
+            showToast('Kode Google Apps Script berhasil disalin!', 'success');
+        }
+
+        // ==================== DETAIL MODAL & PDF GENERATOR (2 FORMAT) ====================
+        function openDetailModal(noRfq) {
+            const rfq = rfqDatabase.find(x => x.noRfq === noRfq);
+            if (!rfq) return;
+
+            activeDetailRfqNo = noRfq;
+            document.getElementById('detail-badge-rfq').textContent = rfq.noRfq;
+            document.getElementById('detail-title').textContent = `Penawaran Harga - ${rfq.penerima}`;
+            const jualVal = isExcludeTax(rfq.includePpn) ? 'Exclude PPN' : 'Include PPN';
+            const modalVal = isExcludeTax(rfq.includePpnModal) ? 'Exclude PPN' : 'Include PPN';
+            document.getElementById('detail-ppn-jual').value = jualVal;
+            document.getElementById('detail-ppn-modal').value = modalVal;
+            document.getElementById('detail-ppn-auto').value = (jualVal === modalVal) ? jualVal : 'Custom';
+            document.getElementById('modal-detail').classList.remove('hidden');
+
+            setPrintFormat('sales');
+        }
+
+        function changeDetailAutoTax(value) {
+            if (value !== 'Include PPN' && value !== 'Exclude PPN') return;
+            const rfq = rfqDatabase.find(x => x.noRfq === activeDetailRfqNo);
+            if (!rfq) return;
+
+            rfq.includePpn = value;
+            rfq.includePpnModal = value;
+            document.getElementById('detail-ppn-jual').value = value;
+            document.getElementById('detail-ppn-modal').value = value;
+            rfq.isLocalEdited = true;
+            localStorage.setItem('gm_rfq_data', JSON.stringify(rfqDatabase));
+            renderDashboardTable();
+            renderPDFDocumentHTML();
+        }
+
+        function changeDetailTaxOption(type, value) {
+            const rfq = rfqDatabase.find(x => x.noRfq === activeDetailRfqNo);
+            if (!rfq) return;
+
+            if (type === 'jual') {
+                rfq.includePpn = value;
+            } else {
+                rfq.includePpnModal = value;
+            }
+            const jualVal = document.getElementById('detail-ppn-jual').value;
+            const modalVal = document.getElementById('detail-ppn-modal').value;
+            document.getElementById('detail-ppn-auto').value = (jualVal === modalVal) ? jualVal : 'Custom';
+
+            rfq.isLocalEdited = true;
+            localStorage.setItem('gm_rfq_data', JSON.stringify(rfqDatabase));
+            renderDashboardTable();
+            renderPDFDocumentHTML();
+        }
+
+        function renderPDFDocumentHTML() {
+            const rfq = rfqDatabase.find(x => x.noRfq === activeDetailRfqNo);
+            if (!rfq) return;
+
+            const isAdmin = currentPrintFormat === 'admin';
+            const summary = calcRFQSummary(rfq);
+            const rfqfeCode = rfq.noRfq.slice(-5).split('').reverse().join('').replace(/\d/g, d => String.fromCharCode(65 + (parseInt(d) % 26)));
+
+            const ppnJualLabel = summary.isJualExclude
+                ? 'Exclude PPN 11% (Ditambahkan di Total)'
+                : 'Include PPN 11% (Harga Termasuk Pajak)';
+            const ppnModalLabel = summary.isModalExclude
+                ? 'Exclude PPN 11% (+11% Modal)'
+                : 'Include PPN 11%';
+
+            let rowsHTML = '';
+            rfq.items.forEach((item, idx) => {
+                const m = calcItemMetrics(item, summary.isModalExclude);
+                const imgTag = item.gambar
+                    ? `<img src="${item.gambar}" onerror="this.style.display='none'" class="w-10 h-10 object-cover mx-auto rounded border border-slate-200">`
+                    : `<div class="w-10 h-10 mx-auto bg-slate-50 border border-slate-200 rounded flex items-center justify-center text-[8px] text-slate-400">-</div>`;
+
+                if (!isAdmin) {
+                    // FORMAT 1: SALES (JUAL)
+                    rowsHTML += `
+                        <tr class="border-b border-slate-300 text-[11px]">
+                            <td class="py-2 px-2 text-center border-r border-slate-300">${idx + 1}</td>
+                            <td class="py-2 px-2 text-center border-r border-slate-300">${imgTag}</td>
+                            <td class="py-2 px-2 font-medium text-slate-800 border-r border-slate-300">${item.deskripsi}</td>
+                            <td class="py-2 px-2 text-slate-600 border-r border-slate-300">${item.keteranganItem || ''}</td>
+                            <td class="py-2 px-2 text-center font-semibold border-r border-slate-300">${m.qty}</td>
+                            <td class="py-2 px-2 text-center border-r border-slate-300 uppercase">${item.satuan}</td>
+                            <td class="py-2 px-2 text-right border-r border-slate-300">${formatIDR(m.sell)}</td>
+                            <td class="py-2 px-2 text-right border-r border-slate-300">
+                                <div class="text-[10px] text-slate-500">${m.disc > 0 ? m.disc.toFixed(2) + '%' : '0%'}</div>
+                                <div class="font-semibold text-slate-800">${formatIDR(m.nett)}</div>
+                            </td>
+                            <td class="py-2 px-2 text-right font-bold text-slate-900">${formatIDRDecimal(m.total)}</td>
+                        </tr>
+                    `;
+                } else {
+                    // FORMAT 2: ADMIN (MODAL & PROFIT)
+                    rowsHTML += `
+                        <tr class="border-b border-slate-300 text-[10px]">
+                            <td class="py-2 px-1.5 text-center border-r border-slate-300">${idx + 1}</td>
+                            <td class="py-2 px-1.5 text-center border-r border-slate-300">${imgTag}</td>
+                            <td class="py-2 px-1.5 font-medium text-slate-800 border-r border-slate-300">${item.deskripsi}</td>
+                            <td class="py-2 px-1.5 text-slate-600 border-r border-slate-300">${item.keteranganItem || ''}</td>
+                            <td class="py-2 px-1.5 text-center font-semibold border-r border-slate-300">${m.qty}</td>
+                            <td class="py-2 px-1.5 text-center border-r border-slate-300 uppercase">${item.satuan}</td>
+                            <td class="py-2 px-1.5 text-right border-r border-slate-300">${formatIDR(m.sell)}</td>
+                            <td class="py-2 px-1.5 text-right text-slate-600 border-r border-slate-300">
+                                <div>${formatIDR(m.rawCost)}</div>
+                                ${summary.isModalExclude ? `<div class="text-[8px] text-amber-700">+PPN: ${formatIDR(m.effectiveCost)}</div>` : ''}
+                            </td>
+                            <td class="py-2 px-1.5 text-center border-r border-slate-300">${m.disc.toFixed(2)}%</td>
+                            <td class="py-2 px-1.5 text-right font-semibold border-r border-slate-300">${formatIDR(m.nett)}</td>
+                            <td class="py-2 px-1.5 text-right font-semibold ${m.profit >= 0 ? 'text-emerald-700' : 'text-red-600'} border-r border-slate-300">${formatIDRDecimal(m.profit)}</td>
+                            <td class="py-2 px-1.5 text-center font-semibold border-r border-slate-300">${m.margin.toFixed(2)}%</td>
+                            <td class="py-2 px-1.5 text-right font-bold text-slate-900">${formatIDRDecimal(m.total)}</td>
+                        </tr>
+                    `;
+                }
+            });
+
+            const docHTML = `
+                <div class="text-slate-900 font-sans">
+                    <!-- KOP SURAT GRAND MITRA -->
+                    <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center border-b-2 border-slate-900 pb-4 mb-4 gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-12 h-12 bg-slate-900 text-amber-400 font-black text-xl flex items-center justify-center rounded-lg tracking-tighter">
+                                GM
+                            </div>
+                            <div>
+                                <h1 class="text-lg font-extrabold tracking-wide text-slate-900 leading-none">GRAND MITRA</h1>
+                                <p class="text-[11px] font-bold text-amber-600 tracking-widest mt-0.5">PUSAT BAHAN BANGUNAN</p>
+                                <p class="text-[10px] text-slate-500 mt-1 max-w-md">
+                                    PIK2, Jalan MH. Thamrin Center Avenue No.10, Banten, Kec. Kosambi, Kabupaten Tangerang, Banten 15213
+                                </p>
+                            </div>
+                        </div>
+                        <div class="text-left sm:text-right">
+                            <span class="inline-block px-3 py-1 bg-slate-900 text-white text-xs font-extrabold tracking-wider uppercase rounded">
+                                PENAWARAN HARGA
+                            </span>
+                            <p class="text-[10px] font-semibold text-slate-500 mt-1 uppercase">
+                                ${isAdmin ? 'SALINAN INTERNAL (ADMIN / MODAL)' : 'SALINAN PELANGGAN (SALES)'}
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- INFORMASI HEADER RFQ -->
+                    <div class="grid grid-cols-2 gap-4 text-xs mb-5 bg-slate-50 p-3.5 rounded-lg border border-slate-200">
+                        <div class="space-y-1">
+                            <div class="flex"><span class="w-24 text-slate-500 shrink-0">No RFQ</span><span class="font-bold">: ${rfq.noRfq}</span></div>
+                            <div class="flex"><span class="w-24 text-slate-500 shrink-0">Kepada Yth</span><span class="font-bold">: ${rfq.penerima}</span></div>
+                            <div class="flex"><span class="w-24 text-slate-500 shrink-0">Alamat</span><span>: ${rfq.alamat}</span></div>
+                        </div>
+                        <div class="space-y-1">
+                            <div class="flex"><span class="w-24 text-slate-500 shrink-0">Tanggal</span><span>: ${formatTanggalIndo(rfq.tanggal)}</span></div>
+                            <div class="flex"><span class="w-24 text-slate-500 shrink-0">Dibuat Oleh</span><span>: ${rfq.pembuat}</span></div>
+                            <div class="flex"><span class="w-24 text-slate-500 shrink-0">PPN Jual</span><span class="font-semibold">: ${ppnJualLabel}</span></div>
+                            ${isAdmin ? `<div class="flex"><span class="w-24 text-slate-500 shrink-0">PPN Beli</span><span class="font-semibold text-slate-700">: ${ppnModalLabel}</span></div>` : ''}
+                        </div>
+                    </div>
+
+                    <!-- TABEL ITEM PENAWARAN -->
+                    <div class="overflow-x-auto mb-5">
+                        <table class="w-full border-collapse border border-slate-400">
+                            <thead>
+                                ${!isAdmin ? `
+                                    <tr class="bg-slate-800 text-white text-[10px] uppercase tracking-wider">
+                                        <th class="py-2 px-2 border-r border-slate-600 w-8">No</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 w-14">Gambar</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 text-left">Deskripsi</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 text-left w-24">Ket</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 w-12">Qty</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 w-14">UoM</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 text-right w-24">Jual</th>
+                                        <th class="py-2 px-2 border-r border-slate-600 text-right w-24">Disc(%) / Nett</th>
+                                        <th class="py-2 px-2 text-right w-28">Total</th>
+                                    </tr>
+                                ` : `
+                                    <tr class="bg-slate-900 text-amber-400 text-[9px] uppercase tracking-wider">
+                                        <th class="py-2 px-1.5 border-r border-slate-700 w-7">No</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 w-12">Gambar</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-left">Deskripsi</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-left w-16">Ket</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 w-10">Qty</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 w-12">UoM</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-right">Jual</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-right">Modal</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-center">Disc(%)</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-right">Nett</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-right">Profit</th>
+                                        <th class="py-2 px-1.5 border-r border-slate-700 text-center">GM</th>
+                                        <th class="py-2 px-1.5 text-right">Total</th>
+                                    </tr>
+                                `}
+                            </thead>
+                            <tbody>
+                                ${rowsHTML}
+                            </tbody>
+                            <tfoot>
+                                ${!isAdmin ? `
+                                    <tr class="bg-slate-100 font-bold text-xs border-t-2 border-slate-400">
+                                        <td colspan="4" class="py-2 px-2 text-right border-r border-slate-300">TOTAL QUANTITY:</td>
+                                        <td class="py-2 px-2 text-center border-r border-slate-300">${summary.totalQty}</td>
+                                        <td colspan="3" class="py-2 px-2 text-right border-r border-slate-300">SUBTOTAL:</td>
+                                        <td class="py-2 px-2 text-right">${formatIDRDecimal(summary.subtotal)}</td>
+                                    </tr>
+                                    ${summary.isJualExclude ? `
+                                    <tr class="bg-slate-50 font-semibold text-xs border-t border-slate-300">
+                                        <td colspan="8" class="py-1.5 px-2 text-right border-r border-slate-300">PPN 11%:</td>
+                                        <td class="py-1.5 px-2 text-right">${formatIDRDecimal(summary.ppnAmount)}</td>
+                                    </tr>` : ''}
+                                    <tr class="bg-slate-800 text-white font-bold text-xs">
+                                        <td colspan="8" class="py-2 px-2 text-right border-r border-slate-600">GRAND TOTAL (${summary.isJualExclude ? 'EXCLUDE + PPN 11%' : 'INCLUDE PPN'}):</td>
+                                        <td class="py-2 px-2 text-right text-amber-400">${formatIDRDecimal(summary.grandTotal)}</td>
+                                    </tr>
+                                ` : `
+                                    <tr class="bg-slate-100 font-bold text-[10px] border-t-2 border-slate-400">
+                                        <td colspan="4" class="py-2 px-2 text-right border-r border-slate-300">TOTAL QUANTITY:</td>
+                                        <td class="py-2 px-1.5 text-center border-r border-slate-300">${summary.totalQty}</td>
+                                        <td colspan="7" class="py-2 px-2 text-right border-r border-slate-300">SUBTOTAL:</td>
+                                        <td class="py-2 px-1.5 text-right">${formatIDRDecimal(summary.subtotal)}</td>
+                                    </tr>
+                                    ${summary.isJualExclude ? `
+                                    <tr class="bg-slate-50 font-semibold text-[10px] border-t border-slate-300">
+                                        <td colspan="12" class="py-1.5 px-2 text-right border-r border-slate-300">PPN JUAL 11%:</td>
+                                        <td class="py-1.5 px-1.5 text-right">${formatIDRDecimal(summary.ppnAmount)}</td>
+                                    </tr>` : ''}
+                                    <tr class="bg-slate-800 text-white font-bold text-[10px]">
+                                        <td colspan="12" class="py-2 px-2 text-right border-r border-slate-600">GRAND TOTAL (${summary.isJualExclude ? 'EXCLUDE + PPN 11%' : 'INCLUDE PPN'}):</td>
+                                        <td class="py-2 px-1.5 text-right text-amber-400">${formatIDRDecimal(summary.grandTotal)}</td>
+                                    </tr>
+                                `}
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    <!-- BLOK ANALISIS KEUNTUNGAN (KHUSUS ADMIN / MODAL) -->
+                    ${isAdmin ? `
+                        <div class="mb-5 bg-slate-900 text-white p-4 rounded-lg border border-slate-700 text-xs">
+                            <div class="font-bold text-amber-400 uppercase tracking-wider mb-2 border-b border-slate-700 pb-1">
+                                Analisis Keuntungan
+                            </div>
+                            <div class="grid grid-cols-2 sm:grid-cols-3 gap-y-1.5 gap-x-4 text-[11px]">
+                                <div><span class="text-slate-400">Total Quantity:</span> <span class="font-bold">${summary.totalQty}</span></div>
+                                <div><span class="text-slate-400">Subtotal Jual:</span> <span class="font-bold">${formatIDRDecimal(summary.subtotal)}</span></div>
+                                <div><span class="text-slate-400">Grand Total:</span> <span class="font-bold text-amber-400">${formatIDRDecimal(summary.grandTotal)}</span></div>
+                                <div><span class="text-slate-400">Total Modal (${summary.isModalExclude ? '+PPN 11%' : 'Inc. PPN'}):</span> <span class="font-bold">${formatIDRDecimal(summary.totalModal)}</span></div>
+                                <div><span class="text-slate-400">Estimasi Keuntungan:</span> <span class="font-bold text-emerald-400">${formatIDRDecimal(summary.totalProfit)}</span></div>
+                                <div><span class="text-slate-400">Margin:</span> <span class="font-bold text-emerald-400">${summary.overallMargin.toFixed(2)}%</span></div>
+                                <div class="col-span-2 sm:col-span-3 pt-1 text-[10px] text-slate-400">RFQFE Code: <span class="font-mono text-white">${rfqfeCode}</span></div>
+                            </div>
+                        </div>
+                    ` : ''}
+
+                    ${rfq.keteranganUmum && rfq.keteranganUmum !== '-' ? `
+                        <div class="mb-4 text-xs bg-amber-50 border border-amber-200 p-2.5 rounded">
+                            <span class="font-bold">Keterangan Umum:</span> ${rfq.keteranganUmum}
+                        </div>
+                    ` : ''}
+
+                    <!-- CATATAN KAKI (SYARAT & KETENTUAN STANDAR GRAND MITRA) -->
+                    <div class="border-t border-slate-300 pt-3 text-[9.5px] text-slate-600 leading-relaxed">
+                        <p class="font-bold text-slate-800 mb-1">Catatan Kaki:</p>
+                        <ol class="list-decimal pl-4 space-y-0.5">
+                            <li><strong>Harga Tidak Mengikat:</strong> Harga dapat berubah sewaktu-waktu tanpa pemberitahuan sebelumnya.</li>
+                            <li><strong>Belum Termasuk Ongkos Kirim:</strong> Biaya pengiriman produk ke alamat Anda akan ditambahkan di luar harga produk.</li>
+                            <li><strong>Pemesanan Tidak Dapat Dibatalkan:</strong> Setelah pesanan dikonfirmasi, pelanggan tidak dapat membatalkannya, sehingga pesanan harus diselesaikan.</li>
+                            <li><strong>Pembayaran Cash/Transfer:</strong> Metode Pembayaran tunai atau transfer bank, <strong>BCA 8650-808-526 an PT. Grand Mitra Bangunan</strong>.</li>
+                            <li><strong>Wajib disertai fotokopi NPWP:</strong> PO atas nama Perusahaan (PT).</li>
+                            <li><strong>Pengiriman dengan ketentuan Franco di atas truk:</strong> di lokasi tujuan wajib tersedia petugas untuk proses penurunan dan pengecekan barang.</li>
+                            <li><strong>Pengiriman ke area gedung (kantor, apartemen, atau mal):</strong> hanya dapat dilakukan di area loading dock yang tersedia.</li>
+                            <li><strong>Harap melakukan konfirmasi kembali sebelum melakukan pemesanan atau pembayaran:</strong> Stok tidak mengikat dan dapat berubah sewaktu-waktu.</li>
+                            <li><strong>Produk granit/keramik:</strong> dapat bervariasi dari contoh display (meliputi perbedaan warna dan surface).</li>
+                            <li><strong>Estimasi Produksi Barang Customize:</strong> 14 sd 20 hari kerja tergantung konfirmasi dari pabrik.</li>
+                        </ol>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('preview-container').innerHTML = docHTML;
+            document.getElementById('print-area').innerHTML = docHTML;
+        }
+
+        function triggerPrintPDF() {
+            renderPDFDocumentHTML();
+            const printArea = document.getElementById('print-area');
+            printArea.classList.remove('hidden');
+            setTimeout(() => {
+                window.print();
+                printArea.classList.add('hidden');
+            }, 250);
+        }
+
+        // ==================== SETTINGS KONEKSI CSV & APPSCRIPT ====================
+        function loadSettingsToInputs() {
+            document.getElementById('setting-rfq-csv').value = config.rfqCsvUrl;
+            document.getElementById('setting-master-csv').value = config.masterCsvUrl;
+            document.getElementById('setting-appscript-url').value = config.appScriptUrl || DEFAULT_APPSCRIPT_URL;
+        }
+
+        function saveSettings() {
+            config.rfqCsvUrl = document.getElementById('setting-rfq-csv').value.trim() || DEFAULT_RFQ_CSV;
+            config.masterCsvUrl = document.getElementById('setting-master-csv').value.trim() || DEFAULT_MASTER_CSV;
+            config.appScriptUrl = document.getElementById('setting-appscript-url').value.trim();
+
+            localStorage.setItem('gm_rfq_csv', config.rfqCsvUrl);
+            localStorage.setItem('gm_master_csv', config.masterCsvUrl);
+            localStorage.setItem('gm_appscript_url', config.appScriptUrl);
+
+            showToast('Pengaturan tautan berhasil disimpan!', 'success');
+            switchTab('dashboard');
+            syncFromGoogleSheets(true);
+        }
+
+        function resetDefaultSettings() {
+            config.rfqCsvUrl = DEFAULT_RFQ_CSV;
+            config.masterCsvUrl = DEFAULT_MASTER_CSV;
+            config.appScriptUrl = DEFAULT_APPSCRIPT_URL;
+            localStorage.removeItem('gm_rfq_data');
+            rfqDatabase = [];
+            loadSettingsToInputs();
+            saveSettings();
+        }
+    </script>
+</body>
+</html>
